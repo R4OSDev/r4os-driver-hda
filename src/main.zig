@@ -2296,12 +2296,44 @@ fn refillWork(raw_context: usize) callconv(.c) i32 {
         break :blk work_gate.parkContended(&s.work_pending, &s.refill_waiting, &s.stream_lock, &s.irq_generation, observed_generation, &s.shutting_down, &s.synchronous_stop);
     };
     if (finish == .resubmit) scheduleRefillWork(s);
+    if (completed) ctx.notifyAudioOutputProgress();
     return 0;
 }
 
 fn finishRefillTransition(state: *State) i32 {
     @atomicStore(bool, &state.work_pending, false, .release);
     return 0;
+}
+
+test "period work notifies only after releasing the stream and supports old tables" {
+    const Probe = struct {
+        var owner: ?*State = null;
+        var calls: usize = 0;
+        fn notify() callconv(.c) void {
+            const current = owner.?;
+            std.debug.assert(!current.stream_lock and !current.work_pending);
+            calls += 1;
+        }
+    };
+    var api: r4os.abi.DriverApi2 = undefined;
+    @memset(std.mem.asBytes(&api), 0);
+    api.magic = r4os.technical2.abi.driver_magic;
+    api.version = r4os.technical2.abi.driver_version;
+    api.size = @sizeOf(r4os.abi.DriverApi2);
+    api.audio_output_progress = Probe.notify;
+    var local: State = .{ .api = &api, .work_pending = true };
+    Probe.owner = &local;
+    Probe.calls = 0;
+    defer Probe.owner = null;
+    try std.testing.expectEqual(@as(i32, 0), refillWork(@intFromPtr(&local)));
+    try std.testing.expectEqual(@as(usize, 1), Probe.calls);
+    api.size = @offsetOf(r4os.abi.DriverApi2, "audio_output_progress");
+    try std.testing.expectEqual(@as(i32, 0), refillWork(@intFromPtr(&local)));
+    try std.testing.expectEqual(@as(usize, 1), Probe.calls);
+    api.size = @sizeOf(r4os.abi.DriverApi2);
+    local.shutting_down = true;
+    try std.testing.expectEqual(@as(i32, 0), refillWork(@intFromPtr(&local)));
+    try std.testing.expectEqual(@as(usize, 1), Probe.calls);
 }
 
 fn releaseCompletedWork(state: *State, ctx: *const r4os.r4dev.DriverContext2, reap_context: irq_recovery.ReapContext) void {

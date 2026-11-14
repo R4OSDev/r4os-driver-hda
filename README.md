@@ -4,13 +4,20 @@
 
 ## Package
 
-- Version: `0.3.49`
+- Version: `0.3.51`
 - Image target: `/R4OS/DRIVERS/HDA.R4D`
 - Image scope: `slim`
 - Canonical project manifest: `module.R4MF`
 
 The manifest is the single source of truth for the artifact, imports, image
 target, and package metadata.
+
+Completed period Work sends the optional DriverApi2 audio_output_progress
+hint after releasing all driver owners. The existing audio-progress worker
+then observes and refills through its normal output permit; no driver cursor
+or PCM ownership is carried in the hint. SDK 0.64.219 checks the actual table
+size and callback before use; an older provider retains the finite fallback.
+Qualification and limits: workspace Docs/Audio/PlaybackProgress.txt, 0.91.7.
 
 HDA enumerates bounded PCI class-04/03 candidates and initializes each viable
 controller from codec evidence. Analog and digital controllers expose
